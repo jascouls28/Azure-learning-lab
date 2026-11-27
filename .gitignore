@@ -35,3 +35,4 @@ dist/
 
 # ARM JSON output from Bicep builds
 modules/**/*.json
+ROADMAP.md
