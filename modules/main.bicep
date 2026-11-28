@@ -76,7 +76,21 @@ module storage 'storage/storage-account.bicep' = {
   }
 }
 
-// 3. SECURITY — Key Vault with RBAC authorization
+// 3. STORAGE CONNECTIVITY — Private Blob access from the data subnet
+module storagePrivateEndpoint 'storage/private-endpoint.bicep' = {
+  name: 'deploy-storage-private-endpoint'
+  params: {
+    privateEndpointName: 'pe-${storage.outputs.storageAccountName}-blob'
+    storageAccountName: storage.outputs.storageAccountName
+    storageAccountId: storage.outputs.storageAccountId
+    subnetId: networking.outputs.subnetIds[1].id
+    virtualNetworkId: networking.outputs.vnetId
+    location: location
+    tags: tags
+  }
+}
+
+// 4. SECURITY — Key Vault with RBAC authorization
 module keyVault 'security/keyvault.bicep' = {
   name: 'deploy-keyvault'
   params: {
@@ -86,7 +100,7 @@ module keyVault 'security/keyvault.bicep' = {
   }
 }
 
-// 4. COMPUTE — Linux VM inside the app subnet
+// 5. COMPUTE — Linux VM inside the app subnet
 module linuxVm 'compute/vm-linux.bicep' = {
   name: 'deploy-linux-vm'
   params: {
@@ -100,7 +114,7 @@ module linuxVm 'compute/vm-linux.bicep' = {
   }
 }
 
-// 5. RBAC — Grant the VM's managed identity access to Key Vault secrets
+// 6. RBAC — Grant the VM's managed identity access to Key Vault secrets
 module vmKeyVaultAccess 'security/rbac-assignment.bicep' = {
   name: 'deploy-vm-keyvault-rbac'
   params: {
@@ -112,7 +126,7 @@ module vmKeyVaultAccess 'security/rbac-assignment.bicep' = {
   }
 }
 
-// 6. RBAC — Grant the VM's managed identity access to Storage blobs
+// 7. RBAC — Grant the VM's managed identity access to Storage blobs
 module vmStorageAccess 'security/rbac-assignment.bicep' = {
   name: 'deploy-vm-storage-rbac'
   params: {
@@ -136,6 +150,9 @@ output keyVaultUri string = keyVault.outputs.keyVaultUri
 
 @description('Storage account blob endpoint')
 output storageBlobEndpoint string = storage.outputs.blobEndpoint
+
+@description('Resource ID of the Storage Blob private endpoint')
+output storagePrivateEndpointId string = storagePrivateEndpoint.outputs.privateEndpointId
 
 @description('VM name')
 output vmName string = linuxVm.outputs.vmName

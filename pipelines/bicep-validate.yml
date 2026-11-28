@@ -1,6 +1,4 @@
-# pipelines/bicep-validate.yml
-# Exercise 2: Validate Bicep modules without deploying anything
-# Runs linting and compilation — no Azure subscription needed
+# Validate Bicep on CI; run Azure-authenticated What-If only from manual main builds.
 
 trigger:
   branches:
@@ -8,37 +6,92 @@ trigger:
       - main
   paths:
     include:
-      - modules/*
+      - modules/**
+      - environments/**
+      - pipelines/**
 
 pool:
   vmImage: 'ubuntu-latest'
 
-steps:
-  - script: az version
-    displayName: 'Check Azure CLI version'
+stages:
+  - stage: Validate
+    displayName: 'Validate Bicep'
+    jobs:
+      - job: ValidateBicep
+        steps:
+          - script: az version
+            displayName: 'Check Azure CLI version'
 
-  - script: az bicep version
-    displayName: 'Check Bicep CLI version'
+          - script: az bicep version
+            displayName: 'Check Bicep CLI version'
 
-  - script: az bicep lint --file modules/main.bicep
-    displayName: 'Lint master orchestrator'
+          - bash: |
+              set -euo pipefail
+              az bicep lint --file modules/main.bicep
+              az bicep lint --file modules/storage/private-endpoint.bicep
+            displayName: 'Lint deployment entry point and private endpoint'
 
-  - script: |
-      echo "=== Compiling individual modules ==="
-      for file in $(find modules -name '*.bicep' -not -name 'main.bicep'); do
-        echo ""
-        echo "--- Building: $file ---"
-        az bicep build --file "$file" --stdout > /dev/null
-        if [ $? -eq 0 ]; then
-          echo "PASS: $file"
-        else
-          echo "FAIL: $file"
-          exit 1
-        fi
-      done
-    displayName: 'Compile all Bicep modules'
+          - bash: |
+              set -euo pipefail
+              echo "=== Compiling individual modules ==="
+              find modules -type f -name '*.bicep' ! -path 'modules/main.bicep' -print0 |
+                while IFS= read -r -d '' file; do
+                  echo ""
+                  echo "--- Building: $file ---"
+                  az bicep build --file "$file" --stdout > /dev/null
+                  echo "PASS: $file"
+                done
+            displayName: 'Compile all Bicep modules'
 
-  - script: |
-      az bicep build --file modules/main.bicep --stdout > /dev/null
-      echo "Master orchestrator compiles successfully"
-    displayName: 'Compile master orchestrator'
+          - bash: |
+              set -euo pipefail
+              az bicep build --file modules/main.bicep --stdout > /dev/null
+              echo "Master orchestrator compiles successfully"
+            displayName: 'Compile master orchestrator'
+
+          - bash: |
+              set -euo pipefail
+              az bicep build-params \
+                --file environments/lab.bicepparam \
+                --outfile "$(Agent.TempDirectory)/lab.parameters.json"
+            displayName: 'Compile lab parameters'
+
+  - stage: WhatIf
+    displayName: 'Azure deployment What-If'
+    dependsOn: Validate
+    # Also configure a server-side Branch control check on the service connection.
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: PreviewDeployment
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Preview resource-group deployment'
+            inputs:
+              azureSubscription: 'sc-azure-learning-lab'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                expected_subscription_id='ad6aa74a-80cc-483d-bf52-aa80829a0f5f'
+                lab_resource_group='rg-azure-learning-lab'
+                bicep_parameter_file='environments/lab.bicepparam'
+
+                actual_subscription_id="$(az account show --query id --output tsv)"
+                if [[ "${actual_subscription_id,,}" != "${expected_subscription_id,,}" ]]; then
+                  echo "ERROR: Azure CLI authenticated to $actual_subscription_id, not the expected sandbox subscription." >&2
+                  exit 1
+                fi
+                echo "Verified expected sandbox subscription: $actual_subscription_id"
+
+                parameters_file="$(Agent.TempDirectory)/lab.parameters.json"
+                az bicep build-params \
+                  --file "$bicep_parameter_file" \
+                  --outfile "$parameters_file"
+
+                az deployment group what-if \
+                  --resource-group "$lab_resource_group" \
+                  --template-file modules/main.bicep \
+                  --parameters "@$parameters_file" \
+                  --result-format FullResourcePayloads \
+                  --output jsonc

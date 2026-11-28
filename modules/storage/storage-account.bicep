@@ -66,8 +66,11 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2024-01-01' = {
     // Only explicitly allowed networks or private endpoints can reach this account
     networkAcls: {
       defaultAction: 'Deny'
-      bypass: 'AzureServices'
+      bypass: 'None'
     }
+
+    // SECURITY: Require private endpoints for storage data access
+    publicNetworkAccess: 'Disabled'
 
     // Encryption with Microsoft-managed keys (default, free)
     encryption: {
