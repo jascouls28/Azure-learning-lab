@@ -29,7 +29,7 @@ param scope string = resourceGroup().id
 // SECURITY: Each assignment grants ONE specific role to ONE specific identity
 // This enforces least privilege — no broad "Contributor" or "Owner" roles
 // Common roles you'll use:
-//   Key Vault Secrets User:    4633458b-17de-408a-b874-0445c86b69e6
+//   Key Vault Secrets User:    4633458b-17de-408a-b874-0445c86b69e6 // gitleaks:allow  (built-in role definition ID: public, identical in every tenant)
 //   Storage Blob Data Reader:  2a2b9908-6ea1-4ae2-8e65-a410df84e7d1
 //   Storage Blob Data Contributor: ba92f5b4-2d11-453d-a403-e96b0029c9fe
 //   Reader:                    acdd72a7-3385-48ef-bd42-f606fba81ae7
